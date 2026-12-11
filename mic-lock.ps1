@@ -131,53 +131,91 @@ function Update-Icon {
     $script:lastIcon = $h
 }
 
-# ---------- popup com controle deslizante ----------
+# ---------- popup com slider horizontal desenhado a mao ----------
+$W = 280; $H = 92
 $form = New-Object System.Windows.Forms.Form
 $form.FormBorderStyle = 'None'
 $form.ShowInTaskbar = $false
 $form.TopMost = $true
 $form.StartPosition = 'Manual'
-$form.Size = New-Object System.Drawing.Size 76, 250
-$form.BackColor = [System.Drawing.Color]::FromArgb(43, 43, 43)
-$form.Padding = New-Object System.Windows.Forms.Padding 1
+$form.KeyPreview = $true
+$form.Size = New-Object System.Drawing.Size $W, $H
+$form.BackColor = [System.Drawing.Color]::FromArgb(36, 36, 40)
 
-$lbl = New-Object System.Windows.Forms.Label
-$lbl.ForeColor = [System.Drawing.Color]::White
-$lbl.Font = New-Object System.Drawing.Font('Segoe UI', 13, [System.Drawing.FontStyle]::Bold)
-$lbl.TextAlign = 'MiddleCenter'
-$lbl.Dock = 'Top'
-$lbl.Height = 40
-$form.Controls.Add($lbl)
+$rr = New-Object System.Drawing.Drawing2D.GraphicsPath
+$r = 16
+$rr.AddArc(0, 0, $r, $r, 180, 90); $rr.AddArc($W - $r, 0, $r, $r, 270, 90)
+$rr.AddArc($W - $r, $H - $r, $r, $r, 0, 90); $rr.AddArc(0, $H - $r, $r, $r, 90, 90)
+$rr.CloseFigure()
+$form.Region = New-Object System.Drawing.Region $rr
 
-$bar = New-Object System.Windows.Forms.TrackBar
-$bar.Orientation = 'Vertical'
-$bar.Minimum = 0
-$bar.Maximum = 100
-$bar.TickFrequency = 25
-$bar.TickStyle = 'Both'
-$bar.SmallChange = 1
-$bar.LargeChange = 5
-$bar.Dock = 'Fill'
-$bar.BackColor = $form.BackColor
-$form.Controls.Add($bar)
-$bar.BringToFront()
+$script:val = 75
+$script:drag = $false
+$accent = [System.Drawing.Color]::FromArgb(76, 194, 255)
 
-$script:updating = $false
-function Show-Value([int]$v) {
-    $script:updating = $true
-    $bar.Value = 100 - $v          # vertical: topo = minimo, entao invertemos
-    $script:updating = $false
-    $lbl.Text = "$v%"
-    $tray.Text = "Mic travado em $v%"
+$panel = New-Object System.Windows.Forms.Panel
+$panel.Dock = 'Fill'
+$panel.BackColor = $form.BackColor
+[System.Windows.Forms.Panel].GetProperty('DoubleBuffered', [System.Reflection.BindingFlags]'Instance,NonPublic').SetValue($panel, $true)
+$form.Controls.Add($panel)
+
+$padX = 26
+function Get-ValueFromX([int]$x) {
+    $t = ($x - $padX) / ($W - 2 * $padX)
+    return [int][Math]::Round([Math]::Min(1, [Math]::Max(0, $t)) * 100)
 }
 
-$bar.Add_ValueChanged({
-    if ($script:updating) { return }
-    $v = 100 - $bar.Value
+$fontTitle = New-Object System.Drawing.Font('Segoe UI', 10)
+$fontVal = New-Object System.Drawing.Font('Segoe UI Semibold', 20)
+
+$panel.Add_Paint({
+    param($s, $e)
+    $g = $e.Graphics
+    $g.SmoothingMode = 'AntiAlias'
+    $g.TextRenderingHint = 'ClearTypeGridFit'
+    $v = $script:val
+    $gray = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(160, 160, 168))
+    $white = [System.Drawing.Brushes]::White
+    $g.DrawString('Microfone', $fontTitle, $gray, $padX - 2, 14)
+    $sf = New-Object System.Drawing.StringFormat; $sf.Alignment = 'Far'
+    $g.DrawString("$v%", $fontVal, $white, (New-Object System.Drawing.RectangleF 0, 4, ($W - $padX + 2), 34), $sf)
+    # trilho
+    $cy = 66; $x0 = $padX; $x1 = $W - $padX; $x = $x0 + ($x1 - $x0) * $v / 100.0
+    $trackBg = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(70, 70, 78))
+    $g.FillRectangle($trackBg, $x0, $cy - 2, ($x1 - $x0), 4)
+    $g.FillEllipse($trackBg, $x0 - 2, $cy - 2, 4, 4); $g.FillEllipse($trackBg, $x1 - 2, $cy - 2, 4, 4)
+    $fill = New-Object System.Drawing.SolidBrush $accent
+    $g.FillRectangle($fill, $x0, $cy - 2, ($x - $x0), 4)
+    $g.FillEllipse($fill, $x0 - 2, $cy - 2, 4, 4)
+    # bolinha
+    $rad = if ($script:drag) { 10 } else { 9 }
+    $g.FillEllipse($white, $x - $rad, $cy - $rad, 2 * $rad, 2 * $rad)
+    $g.FillEllipse($fill, $x - 4, $cy - 4, 8, 8)
+    $gray.Dispose(); $trackBg.Dispose(); $fill.Dispose(); $sf.Dispose()
+})
+
+function Set-Value([int]$v) {
+    $v = [Math]::Min(100, [Math]::Max(0, $v))
+    if ($v -eq $script:val) { return }
+    $script:val = $v
     Set-Target $v
     Sync-Mic
-    $lbl.Text = "$v%"
     $tray.Text = "Mic travado em $v%"
+    $panel.Invalidate()
+}
+$panel.Add_MouseDown({ param($s, $e) if ($e.Button -eq 'Left') { $script:drag = $true; Set-Value (Get-ValueFromX $e.X); $panel.Invalidate() } })
+$panel.Add_MouseMove({ param($s, $e) if ($script:drag) { Set-Value (Get-ValueFromX $e.X) } })
+$panel.Add_MouseUp({ $script:drag = $false; $panel.Invalidate() })
+$form.Add_MouseWheel({ param($s, $e) Set-Value ($script:val + [Math]::Sign($e.Delta) * 2) })
+$form.Add_KeyDown({
+    param($s, $e)
+    switch ($e.KeyCode) {
+        'Left'  { Set-Value ($script:val - 1) }
+        'Right' { Set-Value ($script:val + 1) }
+        'Down'  { Set-Value ($script:val - 1) }
+        'Up'    { Set-Value ($script:val + 1) }
+        'Escape' { $form.Hide() }
+    }
 })
 
 $script:hiddenAt = [DateTime]::MinValue
@@ -185,15 +223,15 @@ $form.Add_Deactivate({ $form.Hide(); $script:hiddenAt = [DateTime]::Now })
 
 function Show-Popup {
     if (([DateTime]::Now - $script:hiddenAt).TotalMilliseconds -lt 300) { return }
-    Show-Value (Get-Target)
+    $script:val = Get-Target
+    $panel.Invalidate()
     $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     $pos = [System.Windows.Forms.Cursor]::Position
-    $x = [Math]::Min([Math]::Max($pos.X - $form.Width / 2, $wa.Left), $wa.Right - $form.Width)
-    $y = [Math]::Min([Math]::Max($pos.Y - $form.Height - 12, $wa.Top), $wa.Bottom - $form.Height)
+    $x = [Math]::Min([Math]::Max($pos.X - $form.Width / 2, $wa.Left + 8), $wa.Right - $form.Width - 8)
+    $y = [Math]::Min([Math]::Max($pos.Y - $form.Height - 14, $wa.Top), $wa.Bottom - $form.Height - 8)
     $form.Location = New-Object System.Drawing.Point ([int]$x), ([int]$y)
     $form.Show()
     $form.Activate()
-    $bar.Focus() | Out-Null
 }
 
 # ---------- tray ----------
