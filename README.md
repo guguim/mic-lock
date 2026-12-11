@@ -1,7 +1,7 @@
 # mic-lock
 
-Mantém o volume do microfone padrão do Windows travado em um valor fixo (padrão: 75%).
-O script checa a cada 0,5 s e corrige se algum app mexer no ganho.
+Mantém o volume do microfone padrão do Windows travado em um valor ajustável (padrão: 75%).
+O script checa a cada 0,5 s e corrige se algum app mexer no ganho. Fica na bandeja do sistema (ícone azul com o valor): clique nele para escolher 25–100% ou "Outro valor...". O valor fica salvo em `mic-lock.cfg` (um número de 0 a 100), que também pode ser editado à mão.
 
 ## Uso rápido
 
@@ -11,7 +11,7 @@ Ajusta uma vez e sai:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\mic-lock.ps1 -Once
 ```
 
-Fica rodando e mantendo o valor (outro valor: `-Target 80`):
+Fica rodando na bandeja e mantendo o valor (valor inicial se não houver `mic-lock.cfg`: `-Target 80`):
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\mic-lock.ps1
