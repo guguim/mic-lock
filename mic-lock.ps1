@@ -90,46 +90,114 @@ $mutex = New-Object System.Threading.Mutex($true, 'Local\MicLock75', [ref]$creat
 if (-not $created) { return }
 
 [System.Windows.Forms.Application]::EnableVisualStyles()
-$tray = New-Object System.Windows.Forms.NotifyIcon
-$script:lastIcon = $null
 
-function Update-Tray {
-    $v = Get-Target
-    $bmp = New-Object System.Drawing.Bitmap 16, 16
+# ---------- icone de microfone (cor segue o tema da barra de tarefas) ----------
+$script:lastIcon = [IntPtr]::Zero
+function New-MicIcon {
+    $light = $false
+    try {
+        $light = ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -ErrorAction Stop).SystemUsesLightTheme -eq 1)
+    } catch { }
+    $col = if ($light) { [System.Drawing.Color]::FromArgb(32, 32, 32) } else { [System.Drawing.Color]::White }
+    $bmp = New-Object System.Drawing.Bitmap 32, 32
     $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $g.Clear([System.Drawing.Color]::FromArgb(30, 100, 200))
-    $g.TextRenderingHint = 'AntiAliasGridFit'
-    $font = New-Object System.Drawing.Font('Segoe UI', $(if ($v -ge 100) { 6.5 } else { 8 }), [System.Drawing.FontStyle]::Bold, 'Pixel')
-    $sf = New-Object System.Drawing.StringFormat
-    $sf.Alignment = 'Center'; $sf.LineAlignment = 'Center'
-    $g.DrawString([string]$v, $font, [System.Drawing.Brushes]::White, (New-Object System.Drawing.RectangleF 0, 0, 16, 16), $sf)
-    $g.Dispose()
+    $g.SmoothingMode = 'AntiAlias'
+    $g.Clear([System.Drawing.Color]::Transparent)
+    $brush = New-Object System.Drawing.SolidBrush $col
+    $pen = New-Object System.Drawing.Pen $col, 2.6
+    $pen.StartCap = 'Round'; $pen.EndCap = 'Round'
+    # capsula
+    $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $path.AddArc(10, 3, 12, 12, 180, 180)
+    $path.AddLine(22, 9, 22, 16)
+    $path.AddArc(10, 11, 12, 12, 0, 180)
+    $path.CloseFigure()
+    $g.FillPath($brush, $path)
+    # suporte em U, haste e base
+    $g.DrawArc($pen, 6, 8, 20, 17, 0, 180)
+    $g.DrawLine($pen, 16, 25, 16, 29)
+    $g.DrawLine($pen, 11, 29, 21, 29)
+    $g.Dispose(); $brush.Dispose(); $pen.Dispose(); $path.Dispose()
     $h = $bmp.GetHicon()
-    $tray.Icon = [System.Drawing.Icon]::FromHandle($h)
     $bmp.Dispose()
-    if ($script:lastIcon) { [Native]::DestroyIcon($script:lastIcon) | Out-Null }
-    $script:lastIcon = $h
-    $tray.Text = "Mic travado em $v%"
-    foreach ($item in $menu.Items) {
-        if ($item.Tag -is [int]) { $item.Checked = ($item.Tag -eq $v) }
-    }
+    return $h
 }
 
-$menu = New-Object System.Windows.Forms.ContextMenuStrip
-foreach ($p in 25, 50, 60, 70, 75, 80, 90, 100) {
-    $it = New-Object System.Windows.Forms.ToolStripMenuItem "$p%"
-    $it.Tag = [int]$p
-    $it.Add_Click({ param($s, $e) Set-Target $s.Tag; Sync-Mic; Update-Tray })
-    [void]$menu.Items.Add($it)
+$tray = New-Object System.Windows.Forms.NotifyIcon
+function Update-Icon {
+    $h = New-MicIcon
+    $tray.Icon = [System.Drawing.Icon]::FromHandle($h)
+    if ($script:lastIcon -ne [IntPtr]::Zero) { [Native]::DestroyIcon($script:lastIcon) | Out-Null }
+    $script:lastIcon = $h
 }
-[void]$menu.Items.Add('-')
-$custom = New-Object System.Windows.Forms.ToolStripMenuItem 'Outro valor...'
-$custom.Add_Click({
-    $r = [Microsoft.VisualBasic.Interaction]::InputBox('Volume do microfone (0 a 100):', 'Mic Lock', [string](Get-Target))
-    $n = 0
-    if ([int]::TryParse($r, [ref]$n) -and $n -ge 0 -and $n -le 100) { Set-Target $n; Sync-Mic; Update-Tray }
+
+# ---------- popup com controle deslizante ----------
+$form = New-Object System.Windows.Forms.Form
+$form.FormBorderStyle = 'None'
+$form.ShowInTaskbar = $false
+$form.TopMost = $true
+$form.StartPosition = 'Manual'
+$form.Size = New-Object System.Drawing.Size 76, 250
+$form.BackColor = [System.Drawing.Color]::FromArgb(43, 43, 43)
+$form.Padding = New-Object System.Windows.Forms.Padding 1
+
+$lbl = New-Object System.Windows.Forms.Label
+$lbl.ForeColor = [System.Drawing.Color]::White
+$lbl.Font = New-Object System.Drawing.Font('Segoe UI', 13, [System.Drawing.FontStyle]::Bold)
+$lbl.TextAlign = 'MiddleCenter'
+$lbl.Dock = 'Top'
+$lbl.Height = 40
+$form.Controls.Add($lbl)
+
+$bar = New-Object System.Windows.Forms.TrackBar
+$bar.Orientation = 'Vertical'
+$bar.Minimum = 0
+$bar.Maximum = 100
+$bar.TickFrequency = 25
+$bar.TickStyle = 'Both'
+$bar.SmallChange = 1
+$bar.LargeChange = 5
+$bar.Dock = 'Fill'
+$bar.BackColor = $form.BackColor
+$form.Controls.Add($bar)
+$bar.BringToFront()
+
+$script:updating = $false
+function Show-Value([int]$v) {
+    $script:updating = $true
+    $bar.Value = 100 - $v          # vertical: topo = minimo, entao invertemos
+    $script:updating = $false
+    $lbl.Text = "$v%"
+    $tray.Text = "Mic travado em $v%"
+}
+
+$bar.Add_ValueChanged({
+    if ($script:updating) { return }
+    $v = 100 - $bar.Value
+    Set-Target $v
+    Sync-Mic
+    $lbl.Text = "$v%"
+    $tray.Text = "Mic travado em $v%"
 })
-[void]$menu.Items.Add($custom)
+
+$script:hiddenAt = [DateTime]::MinValue
+$form.Add_Deactivate({ $form.Hide(); $script:hiddenAt = [DateTime]::Now })
+
+function Show-Popup {
+    if (([DateTime]::Now - $script:hiddenAt).TotalMilliseconds -lt 300) { return }
+    Show-Value (Get-Target)
+    $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $pos = [System.Windows.Forms.Cursor]::Position
+    $x = [Math]::Min([Math]::Max($pos.X - $form.Width / 2, $wa.Left), $wa.Right - $form.Width)
+    $y = [Math]::Min([Math]::Max($pos.Y - $form.Height - 12, $wa.Top), $wa.Bottom - $form.Height)
+    $form.Location = New-Object System.Drawing.Point ([int]$x), ([int]$y)
+    $form.Show()
+    $form.Activate()
+    $bar.Focus() | Out-Null
+}
+
+# ---------- tray ----------
+$menu = New-Object System.Windows.Forms.ContextMenuStrip
 $exit = New-Object System.Windows.Forms.ToolStripMenuItem 'Sair'
 $exit.Add_Click({
     $timer.Stop(); $tray.Visible = $false; $tray.Dispose()
@@ -137,14 +205,9 @@ $exit.Add_Click({
 })
 [void]$menu.Items.Add($exit)
 $tray.ContextMenuStrip = $menu
-
-# Clique esquerdo tambem abre o menu
 $tray.Add_MouseClick({
     param($s, $e)
-    if ($e.Button -eq 'Left') {
-        $mi = [System.Windows.Forms.NotifyIcon].GetMethod('ShowContextMenu', [System.Reflection.BindingFlags]'Instance,NonPublic')
-        $mi.Invoke($tray, $null)
-    }
+    if ($e.Button -eq 'Left') { Show-Popup }
 })
 
 $timer = New-Object System.Windows.Forms.Timer
@@ -152,7 +215,8 @@ $timer.Interval = 500
 $timer.Add_Tick({ Sync-Mic })
 
 if (-not (Test-Path $cfg)) { Set-Target $Target }
-Update-Tray
+Update-Icon
+$tray.Text = "Mic travado em $(Get-Target)%"
 $tray.Visible = $true
 $timer.Start()
 Sync-Mic

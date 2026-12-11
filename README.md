@@ -1,7 +1,7 @@
 # mic-lock
 
 Mantém o volume do microfone padrão do Windows travado em um valor ajustável (padrão: 75%).
-O script checa a cada 0,5 s e corrige se algum app mexer no ganho. Fica na bandeja do sistema (ícone azul com o valor): clique nele para escolher 25–100% ou "Outro valor...". O valor fica salvo em `mic-lock.cfg` (um número de 0 a 100), que também pode ser editado à mão.
+O script checa a cada 0,5 s e corrige se algum app mexer no ganho. Fica na bandeja do sistema (ícone de microfone): clique nele e arraste o controle deslizante para ajustar o volume (roda do mouse e setas também funcionam); clique direito > Sair fecha. O valor fica salvo em `mic-lock.cfg` (um número de 0 a 100), que também pode ser editado à mão.
 
 ## Uso rápido
 
