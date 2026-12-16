@@ -132,7 +132,7 @@ function Update-Icon {
 }
 
 # ---------- popup com slider horizontal desenhado a mao ----------
-$W = 280; $H = 92
+$W = 280; $H = 128
 $form = New-Object System.Windows.Forms.Form
 $form.FormBorderStyle = 'None'
 $form.ShowInTaskbar = $false
@@ -191,6 +191,12 @@ $panel.Add_Paint({
     $rad = if ($script:drag) { 10 } else { 9 }
     $g.FillEllipse($white, $x - $rad, $cy - $rad, 2 * $rad, 2 * $rad)
     $g.FillEllipse($fill, $x - 4, $cy - 4, 8, 8)
+    # rodape: Saiba mais / Sair
+    $line = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(62, 62, 70)), 1
+    $g.DrawLine($line, 12, 90, $W - 12, 90)
+    $g.DrawString('Saiba mais', $fontTitle, (New-Object System.Drawing.SolidBrush $accent), $padX - 2, 99)
+    $g.DrawString('Sair', $fontTitle, $gray, (New-Object System.Drawing.RectangleF 0, 99, ($W - $padX + 2), 24), $sf)
+    $line.Dispose()
     $gray.Dispose(); $trackBg.Dispose(); $fill.Dispose(); $sf.Dispose()
 })
 
@@ -203,7 +209,22 @@ function Set-Value([int]$v) {
     $tray.Text = "Mic travado em $v%"
     $panel.Invalidate()
 }
-$panel.Add_MouseDown({ param($s, $e) if ($e.Button -eq 'Left') { $script:drag = $true; Set-Value (Get-ValueFromX $e.X); $panel.Invalidate() } })
+$panel.Add_MouseDown({
+    param($s, $e)
+    if ($e.Button -ne 'Left') { return }
+    if ($e.Y -ge 90) {
+        if ($e.X -lt $W / 2) {
+            $form.Hide()
+            Start-Process 'https://github.com/guguim/mic-lock'
+        } else {
+            $timer.Stop(); $form.Hide(); $tray.Visible = $false; $tray.Dispose()
+            [System.Windows.Forms.Application]::Exit()
+        }
+        return
+    }
+    if ($e.Y -ge 48) { $script:drag = $true; Set-Value (Get-ValueFromX $e.X); $panel.Invalidate() }
+})
+
 $panel.Add_MouseMove({ param($s, $e) if ($script:drag) { Set-Value (Get-ValueFromX $e.X) } })
 $panel.Add_MouseUp({ $script:drag = $false; $panel.Invalidate() })
 $form.Add_MouseWheel({ param($s, $e) Set-Value ($script:val + [Math]::Sign($e.Delta) * 2) })
@@ -235,24 +256,9 @@ function Show-Popup {
 }
 
 # ---------- tray ----------
-$menu = New-Object System.Windows.Forms.ContextMenuStrip
-$adjust = New-Object System.Windows.Forms.ToolStripMenuItem 'Ajustar volume'
-$adjust.Add_Click({ $script:hiddenAt = [DateTime]::MinValue; Show-Popup })
-[void]$menu.Items.Add($adjust)
-$about = New-Object System.Windows.Forms.ToolStripMenuItem 'Saiba mais'
-$about.Add_Click({ Start-Process 'https://github.com/guguim/mic-lock' })
-[void]$menu.Items.Add($about)
-[void]$menu.Items.Add('-')
-$exit = New-Object System.Windows.Forms.ToolStripMenuItem 'Sair'
-$exit.Add_Click({
-    $timer.Stop(); $tray.Visible = $false; $tray.Dispose()
-    [System.Windows.Forms.Application]::Exit()
-})
-[void]$menu.Items.Add($exit)
-$tray.ContextMenuStrip = $menu
-$tray.Add_MouseClick({
+$tray.Add_MouseUp({
     param($s, $e)
-    if ($e.Button -eq 'Left') { Show-Popup }
+    if ($e.Button -eq 'Right') { Show-Popup }
 })
 
 $timer = New-Object System.Windows.Forms.Timer
