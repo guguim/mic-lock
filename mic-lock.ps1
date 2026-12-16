@@ -236,6 +236,13 @@ function Show-Popup {
 
 # ---------- tray ----------
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
+$adjust = New-Object System.Windows.Forms.ToolStripMenuItem 'Ajustar volume'
+$adjust.Add_Click({ $script:hiddenAt = [DateTime]::MinValue; Show-Popup })
+[void]$menu.Items.Add($adjust)
+$about = New-Object System.Windows.Forms.ToolStripMenuItem 'Saiba mais'
+$about.Add_Click({ Start-Process 'https://github.com/guguim/mic-lock' })
+[void]$menu.Items.Add($about)
+[void]$menu.Items.Add('-')
 $exit = New-Object System.Windows.Forms.ToolStripMenuItem 'Sair'
 $exit.Add_Click({
     $timer.Stop(); $tray.Visible = $false; $tray.Dispose()
