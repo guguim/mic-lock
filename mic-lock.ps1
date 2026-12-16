@@ -162,7 +162,7 @@ $form.Controls.Add($panel)
 $padX = 26
 function Get-ValueFromX([int]$x) {
     $t = ($x - $padX) / ($W - 2 * $padX)
-    return [int][Math]::Round([Math]::Min(1, [Math]::Max(0, $t)) * 100)
+    return [int][Math]::Round([Math]::Min(1.0, [Math]::Max(0.0, [double]$t)) * 100)
 }
 
 $fontTitle = New-Object System.Drawing.Font('Segoe UI', 10)
